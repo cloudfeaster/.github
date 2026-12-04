@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="50 225 1140 855">
 <title>Cloudfeaster logo</title><desc>Bold charcoal cloud outline, Joyful Orange circle inside left, centered purple curved swipe near cloud top.</desc>
+  <!-- Jetstream-style crisp grey oval shadow; independent editable vector shape. -->
+  <ellipse id="cloudfeaster-shadow" cx="605" cy="1031" rx="390" ry="23" fill="#B9B9BE" opacity="0.90" />
 <g id="cloudfeaster-mark">
   <path d="M 396 544
     C 405 428 491 342 603 342
