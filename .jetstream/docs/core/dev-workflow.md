@@ -60,14 +60,19 @@ In Claude Code, `/jetstream-new-feature` does steps 1 to 3 and `/jetstream-ship`
 
     If `main` moved on in the meantime, GitHub asks for the branch to be updated first (`gh pr update-branch`), and the check runs again.
 
-1. **Clean up** your local branch:
+1. **Update `main`**. `--delete-branch` has already deleted your local branch as well as GitHub's, and switched to `main` if you were on it, but it doesn't pull:
 
     ```bash
     git switch main && git pull
-    git branch -D feat/add-export
     ```
 
-    `-D` is needed because a squash merge makes a new commit on `main`, so git doesn't see the branch as merged.
+## Dependency updates
+
+Dependabot checks each ecosystem (uv, npm, GitHub Actions) daily, and proposes a version once it's 7 days old. For each ecosystem, it opens:
+
+- **one pull request for all the minor and patch upgrades**, which can usually merge once `jetstream lint` passes;
+- **one pull request for each major upgrade**, so a breaking one doesn't hold back the rest. Read its release notes before merging it: the upgrade may break something `jetstream lint` can't see;
+- **one pull request for all the security updates**, whatever their size, with no 7-day wait.
 
 ## Taking a jetstream release
 
