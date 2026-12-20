@@ -22,6 +22,26 @@ source cfg4dev.sh
 
 If `uv sync` fails, it skips the rest; if another step fails, the rest still run. Either way, it returns 1. Run it again whenever you like; it only changes what's out of date. In VS Code, every new terminal runs it for you (`.vscode/terminal-init.sh`). CI doesn't use it: the `jetstream-lint.yaml` workflow runs `uv sync --locked` itself.
 
+## Python version
+
+jetstream supports more than one Python version at a time, now 3.13 and 3.14, so each repo moves to a new one when its dependencies are ready. `requires-python` in `pyproject.toml` says which the repo is on:
+
+```toml
+[project]
+requires-python = "==3.14.*"
+```
+
+It's one of:
+
+- **one version**, such as `==3.14.*`: right for most repos, such as an app or a website, which only ever runs on one;
+- **a range**, such as `>=3.13,<3.15`: for a package that others install on different versions. It names its upper limit, and is written exactly like that, without spaces.
+
+`jetstream sync` leaves any of these as it is, and replaces anything else with the newest version. `jetstream lint` runs every check on each version `requires-python` allows, and passes only if they all pass. Locally, the hooks run only on the version `.venv` has; `uv sync --python 3.13` switches it. `jetstream python-versions` prints the list.
+
+To move a repo to another version, change `requires-python`, run `source cfg4dev.sh`, which locks the dependencies again and rebuilds `.venv` if it has to, and commit `pyproject.toml` and `uv.lock`.
+
+A later jetstream release drops the oldest version. A repo that still allows it can't take that release, or any after it: its `jetstream-update.yaml` workflow fails until the repo stops allowing it, in a pull request of its own.
+
 ## System packages
 
 A repo whose code or tests run a program that isn't a Python package, such as ExifTool, lists its Debian/Ubuntu package in `pyproject.toml`:
@@ -50,7 +70,7 @@ To change one of those files, change it in jetstream, then bump the repo's jetst
 | **Owned by jetstream** | `cfg4dev.sh`, `.pre-commit-config.yaml`, the tool configs (`mado.toml`, `.yamllint`, `.shellcheckrc`, `.trivy.yaml`, `.jsonlintignore`), `.vscode/`'s `settings.json`, `terminal-init.sh` and `.gitignore`, `.claude/settings.json`, `.claude/skills/jetstream-*/`, `.github/dependabot.yml`, `.github/workflows/jetstream-*.yaml`, `.jetstream/docs/` and `.jetstream/trivyignore` | jetstream; `sync` writes them, `check` enforces them |
 | **Owned by the repo** | `cfg4dev.local.sh`, `.trivyignore`, `.gitleaksignore`, `CONTRIBUTING.md`, `CLAUDE.md`, and the repo's own workflows | the repo |
 | **A jetstream block in a repo's file** | `.gitignore`, between `# >>> jetstream` and `# <<< jetstream` | jetstream inside the block, the repo outside it |
-| **Both set values** | `pyproject.toml` | jetstream sets certain keys, such as `requires-python` and `[tool.uv] exclude-newer`, and the repo owns every other key, including keys it adds to jetstream's tables; `sync` deletes a key or table jetstream used to set and no longer does, such as a tool's table once jetstream stops running the tool |
+| **Both set values** | `pyproject.toml` | jetstream sets certain keys, such as `[tool.uv] exclude-newer`, and `requires-python` to one of [a few values](#python-version), and the repo owns every other key, including keys it adds to jetstream's tables; `sync` deletes a key or table jetstream used to set and no longer does, such as a tool's table once jetstream stops running the tool |
 
 jetstream owns `.github/workflows/jetstream-*.yaml`, `.claude/skills/jetstream-*/` and `.jetstream/docs/` outright: `sync` deletes any file there that the release doesn't write. The repo's own Claude Code skills go in `.claude/skills/` under any other name.
 
@@ -71,6 +91,7 @@ The pre-commit hooks, which CI also runs (`pre-commit run --all-files`), all cal
 | `gitleaks` | no secrets in the git history; a false positive goes in `.gitleaksignore` |
 | `trivy` | no known vulnerabilities in the lockfiles (see [Vulnerabilities](#vulnerabilities)) |
 | `unit-tests` | the repo's tests pass (pytest, leaving out those marked `integration`); with the python pack, under coverage too (see its `python.md`) |
+| `integration-tests` | the repo's tests marked `integration` pass, leaving out those also marked `gpu` where there's no GPU (see below); it runs last of core's hooks |
 
 To run them all, as CI does:
 
@@ -80,7 +101,11 @@ pre-commit run --all-files
 
 A repo can't add hooks. It adds a check by adding a test, which the `unit-tests` hook runs.
 
-A slow test, such as one that needs the network, is marked `@pytest.mark.integration`. No hook runs those: the `jetstream-lint.yaml` workflow runs them after the hooks, with `run-integration-tests.sh`, which you can also run yourself. They run in parallel, in a [pytest-xdist](https://pytest-xdist.readthedocs.io/) worker for each CPU, so each test must use its own files (`tmp_path`), not a shared path, and anything a test downloads into a shared place must be safe to download from several workers at once. Then it builds what each pack builds, and checks the result, such as the python pack's wheel and the website pack's site (see each pack's docs), since `jetstream lint` is the one check a pull request must pass.
+A slow test, such as one that needs the network, is marked `@pytest.mark.integration`. The `unit-tests` hook leaves those out, and the `integration-tests` hook runs them, with `run-integration-tests.sh`, which you can also run yourself. So a commit takes as long as the repo's integration tests, on top of the other hooks. They run in parallel, in a [pytest-xdist](https://pytest-xdist.readthedocs.io/) worker for each CPU, so each test must use its own files (`tmp_path`), not a shared path, and anything a test downloads into a shared place must be safe to download from several workers at once. The hook shows how long each test took, even when it passes.
+
+A test that's only practical with a GPU, such as one that runs an ML model on real photos, is marked `@pytest.mark.gpu` as well as `integration`. Mark it because it's slow without a GPU, not just because it uses a model: a test that runs a model on a tiny blank image takes a few seconds on a CPU, and stays unmarked. `run-integration-tests.sh` runs the `gpu` tests only where `nvidia-smi -L` sees an Nvidia GPU. Elsewhere, such as on GitHub's runners, it leaves them out and says so (`no GPU found`), so a broken driver can't quietly skip the tests that matter most. Any other GPU counts as none. The `gpu` tests all run in one worker, one at a time, so they don't run each other out of GPU memory, while the other tests run in the rest. An unmarked test that uses the GPU can still run at the same time as one of them.
+
+After the hooks, the `jetstream-lint.yaml` workflow builds what each pack builds, and checks the result, such as the python pack's wheel and the website pack's site (see each pack's docs), since `jetstream lint` is the one check a pull request must pass.
 
 ## Vulnerabilities
 
